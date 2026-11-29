@@ -253,6 +253,7 @@
 //                «أي شخص لديه الرابط» وروابط الصور المباشرة؛ وغير الصور يبقى رابطاً نصياً.
 //    2026-10-06  «رأي لجنة الشكاوى والصلح» في كل جلسة بعد موضوعها (اختياري): في النموذج، وتحت الجلسة في بطاقة الاطلاع، وملف Word وملف الموسم.
 //    2026-11-29  الروابط السريعة في القائمة الجانبية تُحفظ على الجهاز (لكل كلمة مرور على حدة) وتظهر عند انقطاع الإنترنت.
+//    2026-11-29  دور المستخدم (مدير/موظف) يُحفظ على الجهاز ويُستخدم عند انقطاع الإنترنت؛ وبلا نسخة محفوظة يُعامَل كموظف لا كمدير.
 // =======================================================================
 // استيراد خطافات React المستخدمة في المكونات
 const { useState, useEffect, useCallback } = React;
@@ -2450,11 +2451,28 @@ function AdminPage({ secret, onLogout }) {
   const [sessVer, setSessVer] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);   // القائمة الجانبية مفتوحة على الجوال
 
+  // بصمة قصيرة من كلمة المرور (لا تُحفظ الكلمة نفسها): مفتاح ما يُحفظ على الجهاز لكل مستخدم على حدة
+  let secretHash = 5381;
+  for (let i = 0; i < (secret || "").length; i++) secretHash = ((secretHash * 33) ^ secret.charCodeAt(i)) >>> 0;
+  const secretTag = secretHash.toString(36);
+
   // من الداخل؟ مدير أو موظف (قاعدة لم يُنفَّذ فيها القسم 24 ← مدير كما كان)
-  const [me, setMe] = useState(null);
+  // يُحفظ الدور على الجهاز بعد كل جلب ناجح؛ وعند انقطاع الإنترنت يُستخدم المحفوظ،
+  // وإن لم يوجد يُعامَل كموظف (الأقل صلاحية) بدل مدير حتى لا تظهر أزرار المدير لغيره.
+  const meKey = "hajj_me_" + secretTag;
+  const [me, setMe] = useState(() => { try { return JSON.parse(storeGet(localStorage, meKey) || "null"); } catch { return null; } });
   useEffect(() => {
-    sb.rpc("admin_whoami", { p_secret: secret }).then(({ data, error }) => setMe(error || !data ? { role: "مدير", name: "" } : data));
-  }, [secret]);
+    const offline = () => {
+      let saved = null; try { saved = JSON.parse(storeGet(localStorage, meKey) || "null"); } catch {}
+      setMe(saved && saved.role ? saved : { role: "موظف", name: "" });
+    };
+    sb.rpc("admin_whoami", { p_secret: secret }).then(({ data, error }) => {
+      const netFail = error && (!navigator.onLine || /fetch|network|load failed/i.test(error.message || ""));
+      if (netFail) return offline();
+      if (error || !data) return setMe({ role: "مدير", name: "" });
+      setMe(data); storeSet(localStorage, meKey, JSON.stringify(data));
+    }, offline);
+  }, [secret, meKey]);
   const isManager = !me || me.role === "مدير";
 
   // فتح قسم (مع حفظ خطوة في سجل المتصفح ليعود زر الرجوع إلى الرئيسية)، والعودة للرئيسية
@@ -2494,11 +2512,8 @@ function AdminPage({ secret, onLogout }) {
   }, [secret]);
 
   // الروابط السريعة للقائمة الجانبية (تُحدَّث عند حفظها من الإعدادات)
-  // تُحفظ آخر نسخة ناجحة على الجهاز (localStorage) لتظهر عند انقطاع الإنترنت.
-  // المفتاح بصمة قصيرة من كلمة المرور (لا تُحفظ الكلمة نفسها) حتى لا يرى مستخدم روابط غيره على الجهاز نفسه.
-  let linksHash = 5381;
-  for (let i = 0; i < (secret || "").length; i++) linksHash = ((linksHash * 33) ^ secret.charCodeAt(i)) >>> 0;
-  const linksKey = "hajj_quick_links_" + linksHash.toString(36);
+  // تُحفظ آخر نسخة ناجحة على الجهاز (localStorage) لتظهر عند انقطاع الإنترنت (المفتاح من secretTag أعلاه).
+  const linksKey = "hajj_quick_links_" + secretTag;
   const [quickLinks, setQuickLinks] = useState(() => {
     try { const v = JSON.parse(storeGet(localStorage, linksKey) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
   });
