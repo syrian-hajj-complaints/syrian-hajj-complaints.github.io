@@ -252,6 +252,7 @@
 //    2026-10-06  ملف Word يدمج صور الروابط (روابط الشكوى والاعتراض والجلسات) تحت كل رابط: صور Google Drive المشارَكة
 //                «أي شخص لديه الرابط» وروابط الصور المباشرة؛ وغير الصور يبقى رابطاً نصياً.
 //    2026-10-06  «رأي لجنة الشكاوى والصلح» في كل جلسة بعد موضوعها (اختياري): في النموذج، وتحت الجلسة في بطاقة الاطلاع، وملف Word وملف الموسم.
+//    2026-11-29  الروابط السريعة في القائمة الجانبية تُحفظ على الجهاز (لكل كلمة مرور على حدة) وتظهر عند انقطاع الإنترنت.
 // =======================================================================
 // استيراد خطافات React المستخدمة في المكونات
 const { useState, useEffect, useCallback } = React;
@@ -2493,10 +2494,20 @@ function AdminPage({ secret, onLogout }) {
   }, [secret]);
 
   // الروابط السريعة للقائمة الجانبية (تُحدَّث عند حفظها من الإعدادات)
-  const [quickLinks, setQuickLinks] = useState([]);
+  // تُحفظ آخر نسخة ناجحة على الجهاز (localStorage) لتظهر عند انقطاع الإنترنت.
+  // المفتاح بصمة قصيرة من كلمة المرور (لا تُحفظ الكلمة نفسها) حتى لا يرى مستخدم روابط غيره على الجهاز نفسه.
+  let linksHash = 5381;
+  for (let i = 0; i < (secret || "").length; i++) linksHash = ((linksHash * 33) ^ secret.charCodeAt(i)) >>> 0;
+  const linksKey = "hajj_quick_links_" + linksHash.toString(36);
+  const [quickLinks, setQuickLinks] = useState(() => {
+    try { const v = JSON.parse(storeGet(localStorage, linksKey) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+  });
   const loadLinks = useCallback(() => {
-    sb.rpc("admin_get_quick_links", { p_secret: secret }).then(({ data }) => setQuickLinks(Array.isArray(data) ? data : []));
-  }, [secret]);
+    sb.rpc("admin_get_quick_links", { p_secret: secret }).then(({ data, error }) => {
+      if (error || !Array.isArray(data)) return;   // بلا اتصال أو خطأ: تبقى النسخة المحفوظة ظاهرة
+      setQuickLinks(data); storeSet(localStorage, linksKey, JSON.stringify(data));
+    }, () => {});
+  }, [secret, linksKey]);
   useEffect(() => { loadLinks(); }, [loadLinks]);
   ADMIN_CTX.reloadLinks = loadLinks;
   ADMIN_CTX.allRows = rows || [];   // كل الطلبات (لقائمة الأسماء الموحّدة السابقة)
