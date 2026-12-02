@@ -291,6 +291,7 @@
       skip = createdLocally;
     }
     if (!skip) outbox.push(op);
+    meetingsGen++;
     if (!navigator.onLine) queuedOffline = true;
     saveOutbox();
     applyOp(state.meetings, op);
@@ -330,6 +331,7 @@
         }
         outbox = outbox.filter((o) => o.qid !== op.qid);
         saveOutbox();
+        meetingsGen++; // تحميل بدأ قبل وصول هذا التعديل إلى المنصة صار قديماً
         sent++;
         updateSyncUI();
       }
@@ -461,16 +463,27 @@
     .eq('kind', 'meeting').order('meeting_date', { ascending: false }).order('id')))
     .map(normMeeting);
 
+  // رقم يزيد مع كل تعديل محلي: نتيجة تحميل بدأ قبل التعديل قديمة فلا تحلّ محله
+  // (وإلا اختفت الأسماء المضافة للتو حين يصل تحميل قديم بعد الإضافة)
+  let membersGen = 0;
+  let meetingsGen = 0;
+
   let refreshing = false;
   async function refreshAll() {
     if (!navigator.onLine || refreshing) return;
     refreshing = true;
+    const g1 = membersGen;
+    const g2 = meetingsGen;
     try {
       const [lists, members, meetings] = await Promise.all([fetchLists(), fetchMembers(), fetchMeetings()]);
-      state.lists = lists;
-      state.members = members;
-      for (const op of outbox) applyOp(meetings, op); // ما لم يُرفع بعد يبقى ظاهراً
-      state.meetings = meetings;
+      if (membersGen === g1) {
+        state.lists = lists;
+        state.members = members;
+      } else setTimeout(reloadMembers, 500);
+      if (meetingsGen === g2) {
+        for (const op of outbox) applyOp(meetings, op); // ما لم يُرفع بعد يبقى ظاهراً
+        state.meetings = meetings;
+      } else refreshMeetingsSoon();
       if (!currentList()) state.currentListId = state.lists[0]?.id || null;
       saveCache();
       renderAll();
@@ -483,8 +496,10 @@
 
   async function refreshMeetings() {
     if (!navigator.onLine || refreshing || flushing) return;
+    const g = meetingsGen;
     try {
       const meetings = await fetchMeetings();
+      if (g !== meetingsGen) { refreshMeetingsSoon(); return; }
       for (const op of outbox) applyOp(meetings, op);
       state.meetings = meetings;
       saveCache();
@@ -592,6 +607,7 @@
     if (state.lists.some((l) => nameKey(l.name) === nameKey(name))) return toast('توجد قائمة بهذا الاسم', 'err');
     const { data, error } = await tbl().insert({ kind: 'list', name }).select('id, name').single();
     if (error) return fail(error);
+    membersGen++;
     state.lists.push(data);
     saveCache();
     toast(`تم إنشاء قائمة «${name}»`);
@@ -605,6 +621,7 @@
     if (!name || name === cur.name) return;
     const { error } = await tbl().update({ name }).eq('id', cur.id).eq('kind', 'list');
     if (error) return fail(error);
+    membersGen++;
     cur.name = name;
     saveCache();
     renderAll();
@@ -618,6 +635,7 @@
     if (!confirm(`حذف قائمة «${cur.name}» مع أسمائها (${n} اسم)؟\nأسماء الحاضرين والغائبين في الاجتماعات السابقة تبقى محفوظة في سجلها.`)) return;
     const { error } = await tbl().delete().eq('id', cur.id).eq('kind', 'list');
     if (error) return fail(error);
+    membersGen++;
     state.lists = state.lists.filter((l) => l.id !== cur.id);
     state.members = state.members.filter((m) => m.list_id !== cur.id);
     saveCache();
@@ -672,8 +690,12 @@
   //  الأسماء
   // =====================================================================
   async function reloadMembers() {
+    const g = ++membersGen;
     try {
-      state.members = await fetchMembers();
+      const [lists, members] = await Promise.all([fetchLists(), fetchMembers()]);
+      if (g !== membersGen) return; // بدأ تحميل أحدث
+      state.lists = lists;
+      state.members = members;
       saveCache();
       renderAll();
     } catch (err) { fail(err); }
@@ -731,6 +753,7 @@
       if (url && !isUrl(url)) return toast('الرابط يجب أن يبدأ بـ http:// أو https://', 'err');
       const { error } = await tbl().update({ photo_url: url || null }).eq('id', photoId).eq('kind', 'member');
       if (error) return fail(error);
+      membersGen++;
       m.photo_url = url || null;
       saveCache();
       renderAll();
