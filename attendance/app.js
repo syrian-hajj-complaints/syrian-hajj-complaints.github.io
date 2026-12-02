@@ -11,6 +11,55 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
   const nameKey = (s) => cleanName(s).toLowerCase();
+  // ---------- البحث العربي المرن ----------
+  // توحيد الكتابة: أ إ آ ٱ ← ا، ى ← ي، ة ← ه، ؤ ← و، ئ ← ي، بلا تشكيل ولا تطويل، وبلا فرق بين الحروف الكبيرة والصغيرة
+  const normChar = (c) => {
+    if (/[ً-ٰٟۖ-ۭـ]/.test(c)) return '';
+    if (/[أإآٱ]/.test(c)) return 'ا';
+    if (c === 'ى' || c === 'ئ') return 'ي';
+    if (c === 'ة') return 'ه';
+    if (c === 'ؤ') return 'و';
+    if (/\s/.test(c)) return ' ';
+    return c.toLowerCase();
+  };
+  const normAr = (s) => [...String(s ?? '')].map(normChar).join('').replace(/\s+/g, ' ').trim();
+  // كل كلمة من البحث يجب أن تظهر في الاسم بأي ترتيب؛ أو البحث كله بلا مسافات («عبدالله» = «عبد الله»)
+  function nameMatcher(q) {
+    const words = normAr(q).split(' ').filter(Boolean);
+    if (!words.length) return null;
+    const joined = words.join('');
+    return (name) => {
+      const n = normAr(name);
+      return words.every((w) => n.includes(w)) || n.replace(/ /g, '').includes(joined);
+    };
+  }
+  // الاسم مع تمييز الأجزاء المطابقة للبحث (<mark>)
+  function highlightName(name, q) {
+    const words = normAr(q).split(' ').filter(Boolean);
+    if (!words.length) return esc(name);
+    const chars = [...name];
+    let norm = '';
+    const map = [];
+    chars.forEach((c, i) => { for (const ch of normChar(c)) { norm += ch; map.push(i); } });
+    const hit = new Array(chars.length).fill(false);
+    for (const w of words) {
+      for (let s = norm.indexOf(w); s >= 0; s = norm.indexOf(w, s + 1)) {
+        for (let k = s; k < s + w.length; k++) hit[map[k]] = true;
+      }
+    }
+    let out = '';
+    let open = false;
+    chars.forEach((c, i) => {
+      // التشكيل والتطويل يتبعان الحرف الذي قبلهما (لا يفتحان التمييز ولا يغلقانه)
+      if (normChar(c) !== '') {
+        if (hit[i] && !open) { out += '<mark>'; open = true; } else if (!hit[i] && open) { out += '</mark>'; open = false; }
+      }
+      out += esc(c);
+    });
+    if (open) out += '</mark>';
+    return out;
+  }
+
   const countWords = (s) => (String(s ?? '').trim().match(/\S+/g) || []).length;
   const wordsLabel = (n) => (n === 1 ? 'كلمة واحدة' : n === 2 ? 'كلمتان' : n >= 3 && n <= 10 ? `${n} كلمات` : `${n} كلمة`);
   // التاريخ: ميلادي وهجري (تقويم أم القرى؛ قد يختلف يوماً عن رؤية الهلال المحلية)
@@ -437,6 +486,11 @@
   // =====================================================================
   //  التنقل والعرض
   // =====================================================================
+  // ارتفاع الشريط العلوي (يتغير على الجوال) لتثبيت خانة البحث تحته
+  const syncTopbar = () => document.documentElement.style.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`);
+  window.addEventListener('resize', syncTopbar);
+  new ResizeObserver(syncTopbar).observe($('.topbar'));
+
   function showView(name) {
     ['meetings', 'members', 'meeting'].forEach((v) => show($(`#view-${v}`), v === name));
     $$('.tab').forEach((t) => t.classList.toggle('active',
@@ -610,7 +664,8 @@
     const inList = membersOf(state.currentListId);
     $('#members-count').textContent = `${inList.length} اسم`;
     const q = state.membersSearch.trim();
-    const list = inList.filter((m) => !q || m.full_name.includes(q));
+    const match = nameMatcher(q);
+    const list = inList.filter((m) => !match || match(m.full_name));
     const el = $('#members-list');
     if (!inList.length) {
       el.innerHTML = `<li class="empty">لا توجد أسماء في هذه القائمة بعد. استورد ملف Excel أو أضف الأسماء يدوياً.</li>`;
@@ -621,7 +676,7 @@
       <li>
         <span class="num">${i + 1}</span>
         ${avatar(m)}
-        <span class="name">${esc(m.full_name)}</span>
+        <span class="name">${highlightName(m.full_name, q)}</span>
         <button class="icon-btn" data-photo-edit="${m.id}" title="${m.photo_url ? 'تغيير الصورة' : 'إضافة صورة'}">🖼</button>
         <button class="icon-btn" data-edit="${m.id}" title="تعديل الاسم">✎</button>
         <button class="icon-btn del" data-del="${m.id}" title="حذف">✕</button>
@@ -1125,7 +1180,11 @@
     const q = state.attSearch.trim();
     const listIds = new Set(meetingLists(m).filter((l) => state.attList === 'all' || l.id === state.attList).map((l) => l.id));
     const multi = meetingLists(m).length > 1;
-    const people = state.members.filter((x) => listIds.has(x.list_id) && (!q || x.full_name.includes(q)));
+    const match = nameMatcher(q);
+    const people = state.members.filter((x) => listIds.has(x.list_id) && (!match || match(x.full_name)));
+    state.attResults = match ? people : null;
+    const cnt = $('#att-search-count');
+    cnt.textContent = match ? (people.length ? `${people.length} نتيجة${people.length === 1 ? ' · Enter لتسجيله' : ''}` : 'لا نتائج') : '';
 
     // ثلاثة أقسام: كل ضغطة تنقل الاسم من قسم إلى آخر
     const SECTIONS = [
@@ -1137,7 +1196,7 @@
     for (const sec of SECTIONS) {
       const items = sortPeople(people.filter((x) => statusOf(m, x.id) === sec.key), m);
       const id = sec.key || 'pending';
-      const closed = !!state.collapsed[id];
+      const closed = !match && !!state.collapsed[id]; // أثناء البحث تظهر كل الأقسام
       html += `
         <li class="sec-head ${sec.cls}">
           <button type="button" data-sec="${id}" aria-expanded="${!closed}">
@@ -1158,7 +1217,7 @@
               title="${s === 'present' ? 'اضغط لتسجيله متأخراً' : s === 'late' ? 'اضغط لإعادته إلى «لم يُسجَّل»' : 'اضغط لتسجيله حاضراً'}">
               <span class="tick" aria-hidden="true">${s === 'late' ? '⏰' : '✓'}</span>
               ${avatar(x)}
-              <span class="name">${esc(x.full_name)}${multi ? `<small class="list-tag">${esc(listName(x.list_id))}</small>` : ''}</span>
+              <span class="name">${highlightName(x.full_name, q)}${multi ? `<small class="list-tag">${esc(listName(x.list_id))}</small>` : ''}</span>
               ${s ? `<small class="when">${esc(fmtTime(at))}</small>` : '<small class="when print-only">غائب</small>'}
             </button>
           </li>`;
@@ -1263,17 +1322,43 @@
     if (!b) return;
     const m = openMeetingObj();
     if (!m) return;
-    if (isLocked(m)) return toast('🔒 التفقّد مقفل. اضغط «مقفل» أعلى القائمة لفتحه.', 'err');
-    const id = b.dataset.member;
     // الضغط المتكرر: بلا علامة ← حاضر ← متأخر ← بلا علامة
+    const id = b.dataset.member;
+    const cur = statusOf(m, id);
+    setStatus(m, id, cur === null ? 'present' : cur === 'present' ? 'late' : null);
+  });
+
+  // تغيير حالة شخص مع زر التراجع؛ false إن كان التفقّد مقفلاً
+  function setStatus(m, id, next) {
+    if (isLocked(m)) { toast('🔒 التفقّد مقفل. اضغط «مقفل» أعلى القائمة لفتحه.', 'err'); return false; }
     const cur = statusOf(m, id);
     const curAt = m.present[id] || m.late[id] || null;
-    const next = cur === null ? 'present' : cur === 'present' ? 'late' : null;
     enqueue({ t: 'status', m: m.id, member: id, s: next, at: new Date().toISOString() });
     // التراجع يعيد الحالة السابقة بوقتها الأصلي
     const who = state.members.find((x) => x.id === id)?.full_name || '';
     showUndo(`${who}: ${next ? STATUS_LABEL[next] : 'أُلغيت العلامة (غائب)'}`,
       { t: 'status', m: m.id, member: id, s: cur, at: curAt || new Date().toISOString() });
+    return true;
+  }
+
+  // Enter في خانة البحث: إن بقي اسم واحد غير مسجّل يُسجَّل حاضراً، وتُفرَّغ الخانة للاسم التالي
+  $('#att-search').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const m = openMeetingObj();
+    const res = state.attResults;
+    if (!m || !res) return;
+    if (res.length !== 1) {
+      toast(res.length ? `${res.length} نتائج: أكمل كتابة الاسم أو اضغط عليه` : 'لا نتائج', 'err');
+      return;
+    }
+    const x = res[0];
+    if (statusOf(m, x.id)) { toast(`«${x.full_name}» مسجّل مسبقاً`, 'err'); return; }
+    if (!setStatus(m, x.id, 'present')) return;
+    e.target.value = '';
+    state.attSearch = '';
+    renderMeetingView();
+    e.target.focus();
   });
 
   // ---------- الملاحظات ----------

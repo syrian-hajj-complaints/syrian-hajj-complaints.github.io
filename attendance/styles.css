@@ -267,6 +267,15 @@ main { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
 .chip.list.active { background: var(--primary); border-color: var(--primary); }
 .att-hint { margin-bottom: .6rem; }
 .att-tools { margin-bottom: .5rem; }
+/* خانة البحث ثابتة أعلى الشاشة أثناء التمرير (تحت الشريط العلوي) */
+.att-searchbar {
+  position: sticky; top: var(--topbar-h, 56px); z-index: 5;
+  display: flex; align-items: center; gap: .6rem; margin: 0 -.25rem .6rem; padding: .4rem .25rem;
+  background: var(--card);
+}
+.att-searchbar input { flex: 1; font-size: 1.02rem; padding: .6rem .8rem; }
+.att-searchbar span { white-space: nowrap; }
+mark { background: #ffe58a; color: inherit; border-radius: 3px; padding: 0 1px; }
 .sort-label { display: inline-flex; align-items: center; gap: .4rem; margin: 0; font-size: .88rem; font-weight: 500; color: var(--muted); }
 .sort-label select { width: auto; margin: 0; padding: .3rem .5rem; font-size: .88rem; }
 
