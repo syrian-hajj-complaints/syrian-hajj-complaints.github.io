@@ -60,6 +60,22 @@
     return out;
   }
 
+  // ---------- دوائر الحروف ----------
+  // أول حرف من الاسم بعد توحيد الكتابة (أحمد وإيمان وآمنة تحت «ا»)
+  const AR_LETTERS = 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي';
+  const firstLetter = (name) => normAr(name).charAt(0) || '؟';
+  // دوائر الحروف الموجودة في الأسماء مرتبة أبجدياً، مع عدد الأسماء تحت كل حرف
+  function letterBarHtml(names, active) {
+    const counts = new Map();
+    for (const n of names) { const l = firstLetter(n); counts.set(l, (counts.get(l) || 0) + 1); }
+    const order = (l) => { const i = AR_LETTERS.indexOf(l); return i < 0 ? 100 + l.charCodeAt(0) : i; };
+    const letters = [...counts.keys()].sort((a, b) => order(a) - order(b));
+    if (letters.length < 2) return '';
+    return `<button type="button" class="letter all ${active ? '' : 'on'}" data-letter="" title="كل الأسماء">الكل</button>` +
+      letters.map((l) => `<button type="button" class="letter ${l === active ? 'on' : ''}" data-letter="${esc(l)}" title="${counts.get(l)} اسم">
+        <b>${esc(l)}</b><small>${counts.get(l)}</small></button>`).join('');
+  }
+
   const countWords = (s) => (String(s ?? '').trim().match(/\S+/g) || []).length;
   const wordsLabel = (n) => (n === 1 ? 'كلمة واحدة' : n === 2 ? 'كلمتان' : n >= 3 && n <= 10 ? `${n} كلمات` : `${n} كلمة`);
   // التاريخ: ميلادي وهجري (تقويم أم القرى؛ قد يختلف يوماً عن رؤية الهلال المحلية)
@@ -154,6 +170,8 @@
     meetings: [],
     openId: null,
     attSort: localStorage.getItem('att-sort') || 'name',
+    attLetter: '',
+    membersLetter: '',
     collapsed: (() => { try { return JSON.parse(localStorage.getItem('att-collapsed') || '{}'); } catch (_) { return {}; } })(),
     attList: 'all',
     attSearch: '',
@@ -541,6 +559,7 @@
     state.currentListId = id;
     localStorage.setItem('current-list', id || '');
     state.membersSearch = '';
+    state.membersLetter = '';
     $('#members-search').value = '';
     state.pendingImport = null;
     show($('#import-preview'), false);
@@ -665,7 +684,10 @@
     $('#members-count').textContent = `${inList.length} اسم`;
     const q = state.membersSearch.trim();
     const match = nameMatcher(q);
-    const list = inList.filter((m) => !match || match(m.full_name));
+    if (state.membersLetter && !inList.some((m) => firstLetter(m.full_name) === state.membersLetter)) state.membersLetter = '';
+    $('#members-letters').innerHTML = letterBarHtml(inList.map((m) => m.full_name), state.membersLetter);
+    const list = inList.filter((m) => (!match || match(m.full_name))
+      && (!state.membersLetter || firstLetter(m.full_name) === state.membersLetter));
     const el = $('#members-list');
     if (!inList.length) {
       el.innerHTML = `<li class="empty">لا توجد أسماء في هذه القائمة بعد. استورد ملف Excel أو أضف الأسماء يدوياً.</li>`;
@@ -684,6 +706,13 @@
   }
 
   $('#members-search').addEventListener('input', (e) => { state.membersSearch = e.target.value; renderMembers(); });
+  $('#members-letters').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-letter]');
+    if (!b) return;
+    const l = b.dataset.letter;
+    state.membersLetter = state.membersLetter === l ? '' : l;
+    renderMembers();
+  });
 
   $('#members-list').addEventListener('click', async (e) => {
     const zoom = e.target.closest('[data-zoom]');
@@ -1130,6 +1159,7 @@
     state.openId = id;
     state.attSearch = '';
     state.attList = 'all';
+    state.attLetter = '';
     $('#att-search').value = '';
     renderMeetingView();
     showView('meeting');
@@ -1181,10 +1211,16 @@
     const listIds = new Set(meetingLists(m).filter((l) => state.attList === 'all' || l.id === state.attList).map((l) => l.id));
     const multi = meetingLists(m).length > 1;
     const match = nameMatcher(q);
-    const people = state.members.filter((x) => listIds.has(x.list_id) && (!match || match(x.full_name)));
-    state.attResults = match ? people : null;
+    const inLists = state.members.filter((x) => listIds.has(x.list_id));
+    // دوائر الحروف من أسماء القوائم المعروضة؛ الحرف المختار يحصر القائمة بمن يبدأ اسمه به
+    if (state.attLetter && !inLists.some((x) => firstLetter(x.full_name) === state.attLetter)) state.attLetter = '';
+    $('#att-letters').innerHTML = letterBarHtml(inLists.map((x) => x.full_name), state.attLetter);
+    const people = inLists.filter((x) => (!match || match(x.full_name))
+      && (!state.attLetter || firstLetter(x.full_name) === state.attLetter));
+    const filtering = !!(match || state.attLetter);
+    state.attResults = filtering ? people : null;
     const cnt = $('#att-search-count');
-    cnt.textContent = match ? (people.length ? `${people.length} نتيجة${people.length === 1 ? ' · Enter لتسجيله' : ''}` : 'لا نتائج') : '';
+    cnt.textContent = filtering ? (people.length ? `${people.length} نتيجة${people.length === 1 ? ' · Enter لتسجيله' : ''}` : 'لا نتائج') : '';
 
     // ثلاثة أقسام: كل ضغطة تنقل الاسم من قسم إلى آخر
     const SECTIONS = [
@@ -1196,7 +1232,7 @@
     for (const sec of SECTIONS) {
       const items = sortPeople(people.filter((x) => statusOf(m, x.id) === sec.key), m);
       const id = sec.key || 'pending';
-      const closed = !match && !!state.collapsed[id]; // أثناء البحث تظهر كل الأقسام
+      const closed = !filtering && !!state.collapsed[id]; // أثناء البحث أو اختيار حرف تظهر كل الأقسام
       html += `
         <li class="sec-head ${sec.cls}">
           <button type="button" data-sec="${id}" aria-expanded="${!closed}">
@@ -1205,7 +1241,7 @@
         </li>`;
       if (closed) continue;
       if (!items.length) {
-        html += `<li class="sec-empty">${q ? 'لا نتائج' : sec.empty}</li>`;
+        html += `<li class="sec-empty">${filtering ? 'لا نتائج' : sec.empty}</li>`;
         continue;
       }
       html += items.map((x) => {
@@ -1248,6 +1284,13 @@
   });
 
   $('#att-search').addEventListener('input', (e) => { state.attSearch = e.target.value; renderMeetingView(); });
+  $('#att-letters').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-letter]');
+    if (!b) return;
+    const l = b.dataset.letter;
+    state.attLetter = state.attLetter === l ? '' : l; // الضغط مرة ثانية يلغي الاختيار
+    renderMeetingView();
+  });
   $('#att-list-filter').addEventListener('click', (e) => {
     const c = e.target.closest('[data-att-list]');
     if (!c) return;

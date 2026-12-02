@@ -154,7 +154,8 @@
                 <button class="btn ghost sm danger-text" id="delete-list-btn">✕ حذف القائمة</button>
               </div>
             </div>
-            <input id="members-search" type="search" placeholder="بحث في هذه القائمة..." class="members-search">
+            <input id="members-search" type="search" placeholder="🔍 بحث في هذه القائمة..." class="members-search">
+            <div class="letters" id="members-letters"></div>
             <ul id="members-list" class="members-list"></ul>
           </div>
         </div>
@@ -188,6 +189,7 @@
               <input id="att-search" type="search" placeholder="🔍 ابحث بأي جزء من الاسم..." autocomplete="off" enterkeyhint="done">
               <span id="att-search-count" class="muted small-inline"></span>
             </div>
+            <div class="letters no-print" id="att-letters"></div>
             <div class="filters no-print" id="att-list-filter"></div>
             <div class="row no-print att-tools">
               <label class="sort-label">ترتيب:
