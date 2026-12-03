@@ -255,6 +255,9 @@
 //    2026-11-29  الروابط السريعة في القائمة الجانبية تُحفظ على الجهاز (لكل كلمة مرور على حدة) وتظهر عند انقطاع الإنترنت.
 //    2026-11-29  دور المستخدم (مدير/موظف) يُحفظ على الجهاز ويُستخدم عند انقطاع الإنترنت؛ وبلا نسخة محفوظة يُعامَل كموظف لا كمدير.
 //    2026-12-03  «🏛️ قرارات الإدارة»: عرض بطاقات أو جدول (زر «▦ بطاقات / ☰ جدول»، يتذكره الجهاز؛ البطاقات افتراضياً).
+//    2026-12-03  «📑 قرارات الشكاوى» بطاقات أو جدول كذلك، وفي بطاقتها المصادقة وتوثيق مدير الإدارة.
+//    2026-12-03  فرز البطاقات في القسمين: قائمة الحقل وزر «▲ تصاعدي / ▼ تنازلي» بجانب زرّي العرض.
+//    2026-12-03  الترتيب الافتراضي للقرارات حسب رقم القرار تنازلياً (كان حسب التاريخ).
 // =======================================================================
 // استيراد خطافات React المستخدمة في المكونات
 const { useState, useEffect, useCallback } = React;
@@ -6041,7 +6044,7 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
   const [adv, setAdv] = useState(false);                        // لوحة البحث المتقدم
   const [field, setField] = useState("all");                    // البحث في: الكل / الرقم / العنوان / الموضوع
   const [range, setRange] = useState({ from: "", to: "" });
-  const [sort, setSort] = useState({ key: "date", dir: -1 });
+  const [sort, setSort] = useState({ key: "number", dir: -1 });   // الافتراضي: رقم القرار تنازلياً (الأكبر أولاً)
   const [shown, setShown] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -6054,9 +6057,9 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
   const [objF, setObjF] = useState("");                        // تصفية «⚖️ عليها اعتراض»: "" / yes (قرارات الإدارة)
   // عرض الأعمدة بالسحب (لكل قسم عروضه على الجهاز)
   const cw = useColWidths(`hajj_dec_widths_${kind}`);
-  // طريقة العرض في «قرارات الإدارة»: بطاقات أو جدول (يتذكرها الجهاز)؛ «قرارات الشكاوى» تبقى جدولاً
+  // طريقة العرض: بطاقات أو جدول (لكل قسم اختياره على الجهاز، والبطاقات افتراضياً)
   const [decView, setDecView] = usePref(`hajj_dec_view_${kind}`, "cards");
-  const asCards = kind === "admin" && decView === "cards";
+  const asCards = decView === "cards";
   // الاعتراضات على قرار إدارة: «اعتراض على قرار إداري» برقمه (من موسمه إن عُرف)
   const objectionsOf = a => objectionsFor(requests, a);
   const objTag = a => objectionTag(requests, a);
@@ -6199,11 +6202,19 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
       <div className="row" style={{ marginBottom: 10 }}>
         {isManager && <button type="button" className="btn" onClick={() => { setForm(blank()); setMsg(null); }}>➕ إضافة قرار</button>}
         {!viewer && <button type="button" className="btn secondary" disabled={!visible.length} onClick={exportXl}>⬇ تصدير Excel</button>}
-        {/* بطاقات أو جدول (قرارات الإدارة) */}
-        {kind === "admin" && (
-          <span className="view-switch" role="group" aria-label="طريقة العرض">
-            <button type="button" className={`btn sm ${asCards ? "" : "secondary"}`} onClick={() => setDecView("cards")} aria-pressed={asCards}>▦ بطاقات</button>
-            <button type="button" className={`btn sm ${asCards ? "secondary" : ""}`} onClick={() => setDecView("table")} aria-pressed={!asCards}>☰ جدول</button>
+        {/* بطاقات أو جدول */}
+        <span className="view-switch" role="group" aria-label="طريقة العرض">
+          <button type="button" className={`btn sm ${asCards ? "" : "secondary"}`} onClick={() => setDecView("cards")} aria-pressed={asCards}>▦ بطاقات</button>
+          <button type="button" className={`btn sm ${asCards ? "secondary" : ""}`} onClick={() => setDecView("table")} aria-pressed={!asCards}>☰ جدول</button>
+        </span>
+        {/* الفرز في عرض البطاقات (في الجدول بالضغط على عنوان العمود): الحقل، وزر الاتجاه تنازلي ⇄ تصاعدي */}
+        {asCards && (
+          <span className="row" style={{ flexWrap: "nowrap", gap: 4 }}>
+            <select value={sort.key} onChange={e => setSort(s => ({ ...s, key: e.target.value }))} style={{ width: "auto" }} aria-label="الفرز حسب">
+              {Object.keys(DECISION_SORTS).map(k => <option key={k} value={k}>↕ {DECISION_SORTS[k].label}</option>)}
+            </select>
+            <button type="button" className="btn secondary sm" onClick={() => setSort(s => ({ ...s, dir: -s.dir }))}
+              title="عكس اتجاه الفرز">{sort.dir === 1 ? "▲ تصاعدي" : "▼ تنازلي"}</button>
           </span>
         )}
         {!asCards && Object.keys(cw.widths).length > 0 && <button type="button" className="btn secondary sm" onClick={() => cw.setWidths({})} title="إعادة كل الأعمدة إلى عرضها التلقائي">↔ العرض التلقائي</button>}
@@ -6250,7 +6261,7 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
             </Field>
           </div>
           <button type="button" className="btn danger-text" style={{ marginTop: 8 }}
-            onClick={() => { setQ(""); setField("all"); setKlass(""); setRange({ from: "", to: "" }); setSort({ key: "date", dir: -1 }); }}>مسح كل التصفيات</button>
+            onClick={() => { setQ(""); setField("all"); setKlass(""); setRange({ from: "", to: "" }); setSort({ key: "number", dir: -1 }); }}>مسح كل التصفيات</button>
         </div>
       )}
       {kind === "complaints" && (
@@ -6284,7 +6295,8 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
         {classes.map(k => <button key={k} className={klass === k ? "active" : ""} onClick={() => setKlass(k)}>{k} ({count(k)})</button>)}
       </div>
 
-      {/* عرض البطاقات (قرارات الإدارة): الرقم والتاريخ، العنوان وشاراته، التصنيفات والسرية، الموضوع، والرابط؛ الضغط يفتح التفاصيل */}
+      {/* عرض البطاقات: الرقم والتاريخ، العنوان وشاراته، التصنيفات والسرية، المصادقة والتوثيق (قرارات الشكاوى)، الموضوع، والرابط؛
+          الضغط يفتح التفاصيل */}
       {asCards ? (
         list === null ? <Loading /> : visible.length === 0 ? <div className="card"><div className="empty">لا توجد قرارات{term || klass || range.from || range.to ? " مطابقة" : ""}</div></div> : (
           <div className="req-cards">
@@ -6292,7 +6304,7 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
               <div key={d.id} role="button" tabIndex={0} className={`req-card dec-card${replacedBy[d.id] ? " replaced" : ""}`}
                 onClick={() => setShown(d)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShown(d); } }}
                 title="اضغط لعرض تفاصيل القرار">
-                <div className="req-top"><b dir="ltr">🏛️ {d.decision_number}</b><span className="muted" style={{ fontSize: 13 }}>📅 {d.decision_date ? fmtDate(d.decision_date) : "بلا تاريخ"}</span></div>
+                <div className="req-top"><b dir="ltr">{kind === "admin" ? "🏛️" : "📑"} {d.decision_number}</b><span className="muted" style={{ fontSize: 13 }}>📅 {d.decision_date ? fmtDate(d.decision_date) : "بلا تاريخ"}</span></div>
                 <div className="req-title">{d.title}</div>
                 {(objectionsOf(d).length > 0 || replacedBy[d.id] || replaces[d.id]) && (
                   <div className="req-alerts">
@@ -6305,6 +6317,14 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
                   <div className="req-alerts">
                     {classesOf(d).map(k => <span key={k} className="badge dec-tag">{k}</span>)}
                     {d.secrecy && d.secrecy !== "عادي" && <span className="badge secrecy-tag">🔒 {d.secrecy}</span>}
+                  </div>
+                )}
+                {/* المصادقة وتوثيق مدير الإدارة (قرارات الشكاوى) */}
+                {kind === "complaints" && (
+                  <div style={{ fontSize: 13.5 }} title={`${approvalText(d)}
+${endorseText(d)}`}>
+                    <b>{approvalKind(d) ? `${APPROVAL[approvalKind(d)].join(" ")}${d.approval_ref ? ` بالقرار ${d.approval_ref}` : ""}` : "⏳ بانتظار المصادقة"}</b>
+                    {d.endorse_kind && ` · ✍️ ${ENDORSE[d.endorse_kind]} ${d.endorse_kind}`}{endorseMismatch(d) && " ⚠️"}
                   </div>
                 )}
                 {d.subject && <div className="req-result">{d.subject}</div>}
