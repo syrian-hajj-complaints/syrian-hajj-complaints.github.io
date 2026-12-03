@@ -254,6 +254,7 @@
 //    2026-10-06  «رأي لجنة الشكاوى والصلح» في كل جلسة بعد موضوعها (اختياري): في النموذج، وتحت الجلسة في بطاقة الاطلاع، وملف Word وملف الموسم.
 //    2026-11-29  الروابط السريعة في القائمة الجانبية تُحفظ على الجهاز (لكل كلمة مرور على حدة) وتظهر عند انقطاع الإنترنت.
 //    2026-11-29  دور المستخدم (مدير/موظف) يُحفظ على الجهاز ويُستخدم عند انقطاع الإنترنت؛ وبلا نسخة محفوظة يُعامَل كموظف لا كمدير.
+//    2026-12-03  «🏛️ قرارات الإدارة»: عرض بطاقات أو جدول (زر «▦ بطاقات / ☰ جدول»، يتذكره الجهاز؛ البطاقات افتراضياً).
 // =======================================================================
 // استيراد خطافات React المستخدمة في المكونات
 const { useState, useEffect, useCallback } = React;
@@ -6053,6 +6054,9 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
   const [objF, setObjF] = useState("");                        // تصفية «⚖️ عليها اعتراض»: "" / yes (قرارات الإدارة)
   // عرض الأعمدة بالسحب (لكل قسم عروضه على الجهاز)
   const cw = useColWidths(`hajj_dec_widths_${kind}`);
+  // طريقة العرض في «قرارات الإدارة»: بطاقات أو جدول (يتذكرها الجهاز)؛ «قرارات الشكاوى» تبقى جدولاً
+  const [decView, setDecView] = usePref(`hajj_dec_view_${kind}`, "cards");
+  const asCards = kind === "admin" && decView === "cards";
   // الاعتراضات على قرار إدارة: «اعتراض على قرار إداري» برقمه (من موسمه إن عُرف)
   const objectionsOf = a => objectionsFor(requests, a);
   const objTag = a => objectionTag(requests, a);
@@ -6195,7 +6199,14 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
       <div className="row" style={{ marginBottom: 10 }}>
         {isManager && <button type="button" className="btn" onClick={() => { setForm(blank()); setMsg(null); }}>➕ إضافة قرار</button>}
         {!viewer && <button type="button" className="btn secondary" disabled={!visible.length} onClick={exportXl}>⬇ تصدير Excel</button>}
-        {Object.keys(cw.widths).length > 0 && <button type="button" className="btn secondary sm" onClick={() => cw.setWidths({})} title="إعادة كل الأعمدة إلى عرضها التلقائي">↔ العرض التلقائي</button>}
+        {/* بطاقات أو جدول (قرارات الإدارة) */}
+        {kind === "admin" && (
+          <span className="view-switch" role="group" aria-label="طريقة العرض">
+            <button type="button" className={`btn sm ${asCards ? "" : "secondary"}`} onClick={() => setDecView("cards")} aria-pressed={asCards}>▦ بطاقات</button>
+            <button type="button" className={`btn sm ${asCards ? "secondary" : ""}`} onClick={() => setDecView("table")} aria-pressed={!asCards}>☰ جدول</button>
+          </span>
+        )}
+        {!asCards && Object.keys(cw.widths).length > 0 && <button type="button" className="btn secondary sm" onClick={() => cw.setWidths({})} title="إعادة كل الأعمدة إلى عرضها التلقائي">↔ العرض التلقائي</button>}
       </div>
       <div className="row" style={{ flexWrap: "nowrap", marginBottom: 8 }}>
         {seasons.length > 1 && (
@@ -6273,6 +6284,36 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
         {classes.map(k => <button key={k} className={klass === k ? "active" : ""} onClick={() => setKlass(k)}>{k} ({count(k)})</button>)}
       </div>
 
+      {/* عرض البطاقات (قرارات الإدارة): الرقم والتاريخ، العنوان وشاراته، التصنيفات والسرية، الموضوع، والرابط؛ الضغط يفتح التفاصيل */}
+      {asCards ? (
+        list === null ? <Loading /> : visible.length === 0 ? <div className="card"><div className="empty">لا توجد قرارات{term || klass || range.from || range.to ? " مطابقة" : ""}</div></div> : (
+          <div className="req-cards">
+            {visible.map(d => (
+              <div key={d.id} role="button" tabIndex={0} className={`req-card dec-card${replacedBy[d.id] ? " replaced" : ""}`}
+                onClick={() => setShown(d)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShown(d); } }}
+                title="اضغط لعرض تفاصيل القرار">
+                <div className="req-top"><b dir="ltr">🏛️ {d.decision_number}</b><span className="muted" style={{ fontSize: 13 }}>📅 {d.decision_date ? fmtDate(d.decision_date) : "بلا تاريخ"}</span></div>
+                <div className="req-title">{d.title}</div>
+                {(objectionsOf(d).length > 0 || replacedBy[d.id] || replaces[d.id]) && (
+                  <div className="req-alerts">
+                    {objectionsOf(d).length > 0 && <span className="kind-badge">{objTag(d)}</span>}
+                    {replacedBy[d.id] && <span className="kind-badge replaced-tag">⛔ استُبدل بالقرار {replacedBy[d.id].decision_number}</span>}
+                    {replaces[d.id] && <span className="kind-badge">🔁 بديل للقرار {replaces[d.id].map(x => x.decision_number).join("، ")}</span>}
+                  </div>
+                )}
+                {(classesOf(d).length > 0 || (d.secrecy && d.secrecy !== "عادي")) && (
+                  <div className="req-alerts">
+                    {classesOf(d).map(k => <span key={k} className="badge dec-tag">{k}</span>)}
+                    {d.secrecy && d.secrecy !== "عادي" && <span className="badge secrecy-tag">🔒 {d.secrecy}</span>}
+                  </div>
+                )}
+                {d.subject && <div className="req-result">{d.subject}</div>}
+                {d.url && <div><a className="link-chip" href={d.url} target="_blank" rel="noopener" onClick={e => e.stopPropagation()}>🔗 فتح القرار</a></div>}
+              </div>
+            ))}
+          </div>
+        )
+      ) : (
       <div className="card" style={{ padding: 0 }}>
         {list === null ? <Loading /> : visible.length === 0 ? <div className="empty">لا توجد قرارات{term || klass || range.from || range.to ? " مطابقة" : ""}</div> : (
           <div className="table-wrap">
@@ -6303,6 +6344,7 @@ function AdminDecisions({ secret, isManager, kind = "complaints", viewer = false
           </div>
         )}
       </div>
+      )}
       {list && list.length > 0 && <p className="muted center" style={{ fontSize: 13 }}>{visible.length} من {list.length} قرار · اضغط على أي قرار لعرض تفاصيله</p>}
 
       {shown && !form && (

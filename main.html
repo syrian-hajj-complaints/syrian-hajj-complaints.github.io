@@ -117,6 +117,7 @@
                 العناصر والرموز #ad9e6e و#d9c89e و#e3ddd2؛ وتحويل الدرجات الفاتحة القديمة إلى درجات من اللوحة.
     2026-11-12  الفتح بلا إنترنت: شريط «لا يوجد اتصال بالإنترنت» أعلى الصفحة (#offline)، وطلب حفظ دائم
                 لنسخة المنصة على الجهاز (navigator.storage.persist) حتى لا يحذفها الجوال عند امتلاء الذاكرة.
+    2026-12-03  بطاقات «🏛️ قرارات الإدارة» (.dec-card): حافة خضراء من الهوية، وحمراء للقرار المستبدل.
 =======================================================================
 -->
 <html lang="ar" dir="rtl">
@@ -468,6 +469,9 @@
   .req-meta dd { margin: 0; overflow-wrap: anywhere; }
   .req-result { font-size: 13.5px; border-top: 1px dashed var(--line); padding-top: 6px; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .view-switch { display: inline-flex; gap: 4px; }
+  /* بطاقات «🏛️ قرارات الإدارة»: حافة خضراء من ألوان الهوية، وحمراء للقرار المستبدل بعد الاعتراض */
+  .req-card.dec-card { --st: #006e5c; --st-soft: #e6f2ef; }
+  .req-card.dec-card.replaced { --st: #a12d1f; --st-soft: #f6e3e0; }
   .req-alerts { display: flex; flex-wrap: wrap; gap: 4px; }
   .kind-badge.replaced-tag { background: #f6e3e0; color: #a12d1f; border-color: #e3b5ae; }
   .approval-box.replaced-box { border-color: #e3b5ae; background: #fbf0ee; }
@@ -874,6 +878,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 
 <!-- كود التطبيق جاهزاً (مولَّد من src/app.jsx بالأمر python build.py) -->
-<script src="app.js?v=60f5081abf"></script>
+<script src="app.js?v=c09ceaf6e1"></script>
 </body>
 </html>
